@@ -52,6 +52,18 @@ Run tests from the repository root:
 backend/.venv/bin/python -m pytest -c backend/pyproject.toml -v
 ```
 
+Seed the canonical locality catalog after creating an approved DynamoDB stack:
+
+```bash
+cd backend
+PYTHONPATH=src .venv/bin/python scripts/seed_localities.py \
+  --table-name nadhinazar-localities-hackathon
+```
+
+The seed command is idempotent and writes only the locality metadata used by
+the report form and public schematic map. Verify the AWS account and region
+before running it.
+
 The local API uses in-memory storage and never connects to AWS.
 
 ## Environment variables

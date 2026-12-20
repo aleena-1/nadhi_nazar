@@ -1,7 +1,11 @@
 import React from 'react';
 import { NadhiNazarLogo } from '../../components/brand/NadhiNazarLogo';
 
-export const Footer: React.FC = () => {
+interface FooterProps {
+  liveMode: boolean;
+}
+
+export const Footer: React.FC<FooterProps> = ({ liveMode }) => {
   return (
     <footer className="bg-river-950 text-river-100">
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
@@ -27,7 +31,9 @@ export const Footer: React.FC = () => {
             early-warning platform.
           </p>
           <p className="font-mono">
-            Frontend Preview · Simulated sample data (no backend connected)
+            {liveMode
+              ? 'Live API · Data returned by the configured NadhiNazar backend'
+              : 'Frontend Preview · Simulated sample data (browser-only)'}
           </p>
         </div>
       </div>

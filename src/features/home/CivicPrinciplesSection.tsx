@@ -49,10 +49,10 @@ export const CivicPrinciplesSection: React.FC = () => {
                 Platform Roadmap Status
               </p>
               <p className="mt-2 text-sm leading-relaxed text-civic-ink">
-                <strong>Phase 1 (Current):</strong> Civic-tech web interface,
-                signal domain models, and interactive radar preview. Backend
-                ingestion and ward notification pipelines are intentionally
-                deferred to Phase 2.
+                <strong>Current:</strong> Preview mode provides simulated browser
+                data; live mode connects the React client to the FastAPI API and
+                its deterministic incident detection pipeline. AWS adapters and
+                SAM infrastructure are prepared for an operator-reviewed deployment.
               </p>
             </div>
           </div>

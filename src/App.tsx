@@ -160,7 +160,7 @@ export const App: React.FC = () => {
         <CivicPrinciplesSection />
       </main>
 
-      <Footer />
+      <Footer liveMode={liveMode} />
 
       <TestSignalModal
         isOpen={isModalOpen}
