@@ -6,3 +6,4 @@ backend/.pytest_cache/
 backend/.aws-sam/
 __pycache__/
 *.pyc
+.vercel
