@@ -1,0 +1,10 @@
+[project]
+name = "nadhinazar-backend"
+version = "0.1.0"
+description = "NadhiNazar serverless backend for community water supply incident detection."
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"

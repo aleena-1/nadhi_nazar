@@ -1,0 +1,515 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  NadhiNazar — Serverless community-powered water supply incident detection backend.
+  Prepared for AWS SAM deployment; do not deploy without explicit operator approval.
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, hackathon, prod]
+    Description: Deployment environment suffix for resource naming.
+  CorsAllowedOrigin:
+    Type: String
+    Default: http://localhost:5173
+    Description: Allowed frontend origin for API Gateway and S3 evidence uploads.
+  ResidentHashSalt:
+    Type: String
+    NoEcho: true
+    Default: change-me-before-deployment
+    Description: Secret salt used to hash resident identifiers one-way.
+  DetectionWindowMinutes:
+    Type: Number
+    Default: 60
+  DedupWindowMinutes:
+    Type: Number
+    Default: 15
+  AdvisoryMinCorroborations:
+    Type: Number
+    Default: 3
+  AlertMinCorroborations:
+    Type: Number
+    Default: 5
+  LogRetentionDays:
+    Type: Number
+    Default: 7
+    AllowedValues: [7, 14, 30, 90]
+  EvidenceRetentionDays:
+    Type: Number
+    Default: 14
+  EnableEvidenceStorage:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Enable optional S3 evidence storage; false keeps the free-tier profile minimal.
+  AlertNotificationEmail:
+    Type: String
+    Default: ""
+    Description: Optional email endpoint subscribed to neighbourhood SNS alerts.
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertNotificationEmail, ""]]
+  EnableEvidenceStorage: !Equals [!Ref EnableEvidenceStorage, "true"]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    CodeUri: src/
+    Timeout: 10
+    MemorySize: 256
+    Architectures:
+      - arm64
+    Environment:
+      Variables:
+        STORAGE_BACKEND: aws
+        ENVIRONMENT_NAME: !Ref EnvironmentName
+        LOCALITIES_TABLE: !Ref LocalitiesTable
+        REPORTS_TABLE: !Ref ReportsTable
+        INCIDENTS_TABLE: !Ref IncidentsTable
+        INCIDENT_HISTORY_TABLE: !Ref IncidentHistoryTable
+        EVIDENCE_BUCKET: !If [EnableEvidenceStorage, !Ref EvidenceBucket, ""]
+        ALERTS_TOPIC_ARN: !Ref AlertsTopic
+        CORS_ALLOWED_ORIGIN: !Ref CorsAllowedOrigin
+        RESIDENT_HASH_SALT: !Ref ResidentHashSalt
+        DETECTION_WINDOW_MINUTES: !Ref DetectionWindowMinutes
+        DEDUP_WINDOW_MINUTES: !Ref DedupWindowMinutes
+        ADVISORY_MIN_CORROBORATIONS: !Ref AdvisoryMinCorroborations
+        ALERT_MIN_CORROBORATIONS: !Ref AlertMinCorroborations
+        RELATED_PATTERN_ADVISORY_MIN: !Ref AdvisoryMinCorroborations
+        RELATED_PATTERN_ALERT_MIN: !Ref AlertMinCorroborations
+
+Resources:
+  # ---------------------------------------------------------------------------
+  # Amazon API Gateway (REST API with throttling & CORS)
+  # ---------------------------------------------------------------------------
+  NadhiNazarApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub nadhinazar-api-${EnvironmentName}
+      StageName: v1
+      Cors:
+        AllowMethods: "'GET,POST,PATCH,OPTIONS'"
+        AllowHeaders: "'Content-Type,Authorization,X-Api-Key'"
+        AllowOrigin: !Sub "'${CorsAllowedOrigin}'"
+      Auth:
+        Authorizers:
+          CognitoStaffAuthorizer:
+            UserPoolArn: !GetAtt StaffUserPool.Arn
+      MethodSettings:
+        - ResourcePath: "/*"
+          HttpMethod: "*"
+          ThrottlingBurstLimit: 50
+          ThrottlingRateLimit: 25
+          LoggingLevel: INFO
+          DataTraceEnabled: false
+
+  # ---------------------------------------------------------------------------
+  # Amazon DynamoDB Tables (Pay-Per-Request for zero idle cost)
+  # ---------------------------------------------------------------------------
+  LocalitiesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub nadhinazar-localities-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: locality_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: locality_id
+          KeyType: HASH
+
+  ReportsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub nadhinazar-reports-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: locality_id
+          AttributeType: S
+        - AttributeName: observed_report_sk
+          AttributeType: S
+        - AttributeName: report_id
+          AttributeType: S
+        - AttributeName: dedup_key
+          AttributeType: S
+      KeySchema:
+        - AttributeName: locality_id
+          KeyType: HASH
+        - AttributeName: observed_report_sk
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: ReportByIdIndex
+          KeySchema:
+            - AttributeName: report_id
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+        - IndexName: ReportByDedupKeyIndex
+          KeySchema:
+            - AttributeName: dedup_key
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  IncidentsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub nadhinazar-incidents-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: incident_id
+          AttributeType: S
+        - AttributeName: severity
+          AttributeType: S
+        - AttributeName: updated_at
+          AttributeType: S
+        - AttributeName: locality_pattern_key
+          AttributeType: S
+        - AttributeName: last_report_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: incident_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: BySeverityUpdatedIndex
+          KeySchema:
+            - AttributeName: severity
+              KeyType: HASH
+            - AttributeName: updated_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: ByLocalityPatternWindowIndex
+          KeySchema:
+            - AttributeName: locality_pattern_key
+              KeyType: HASH
+            - AttributeName: last_report_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  IncidentHistoryTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub nadhinazar-incident-history-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: incident_id
+          AttributeType: S
+        - AttributeName: changed_event_sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: incident_id
+          KeyType: HASH
+        - AttributeName: changed_event_sk
+          KeyType: RANGE
+
+  # ---------------------------------------------------------------------------
+  # Amazon S3 Bucket (Private photo evidence via pre-signed PUT)
+  # ---------------------------------------------------------------------------
+  EvidenceBucket:
+    Type: AWS::S3::Bucket
+    Condition: EnableEvidenceStorage
+    Properties:
+      BucketName: !Sub nadhinazar-evidence-${EnvironmentName}-${AWS::AccountId}-${AWS::Region}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      CorsConfiguration:
+        CorsRules:
+          - AllowedMethods: [PUT]
+            AllowedOrigins: [!Ref CorsAllowedOrigin]
+            AllowedHeaders: ["Content-Type"]
+            MaxAge: 300
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireDemoEvidence
+            Prefix: evidence/
+            Status: Enabled
+            ExpirationInDays: !Ref EvidenceRetentionDays
+
+  # ---------------------------------------------------------------------------
+  # Amazon SNS Topic for Neighbourhood Alerts
+  # ---------------------------------------------------------------------------
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub nadhinazar-alerts-${EnvironmentName}
+      DisplayName: NadhiNazar Alerts
+
+  AlertsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref AlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertNotificationEmail
+
+  # ---------------------------------------------------------------------------
+  # Amazon Cognito (staff authentication; residents remain anonymous)
+  # ---------------------------------------------------------------------------
+  StaffUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub nadhinazar-staff-${EnvironmentName}
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          RequireUppercase: true
+
+  StaffUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref StaffUserPool
+      ClientName: !Sub nadhinazar-staff-web-${EnvironmentName}
+      GenerateSecret: false
+
+  StewardGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: steward
+      Description: Community stewards who review and update incident status.
+      UserPoolId: !Ref StaffUserPool
+
+  AuthorityGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: authority
+      Description: Authority operators who investigate and resolve incidents.
+      UserPoolId: !Ref StaffUserPool
+
+  # ---------------------------------------------------------------------------
+  # AWS Lambda Functions (Direct Handlers with Least-Privilege IAM)
+  # ---------------------------------------------------------------------------
+  HealthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub nadhinazar-health-${EnvironmentName}
+      Handler: nadhinazar.handlers.aws_entrypoints.health
+      Events:
+        GetHealth:
+          Type: Api
+          Properties:
+            RestApiId: !Ref NadhiNazarApi
+            Path: /api/v1/health
+            Method: GET
+
+  ListLocalitiesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub nadhinazar-list-localities-${EnvironmentName}
+      Handler: nadhinazar.handlers.aws_entrypoints.list_localities
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref LocalitiesTable
+      Events:
+        GetLocalities:
+          Type: Api
+          Properties:
+            RestApiId: !Ref NadhiNazarApi
+            Path: /api/v1/localities
+            Method: GET
+
+  CreateReportFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub nadhinazar-create-report-${EnvironmentName}
+      Handler: nadhinazar.handlers.aws_entrypoints.create_report
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref LocalitiesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ReportsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref IncidentsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref IncidentHistoryTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertsTopic.TopicName
+      Events:
+        PostReport:
+          Type: Api
+          Properties:
+            RestApiId: !Ref NadhiNazarApi
+            Path: /api/v1/reports
+            Method: POST
+
+  ListReportsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub nadhinazar-list-reports-${EnvironmentName}
+      Handler: nadhinazar.handlers.aws_entrypoints.list_reports
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref LocalitiesTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref ReportsTable
+      Events:
+        GetReports:
+          Type: Api
+          Properties:
+            RestApiId: !Ref NadhiNazarApi
+            Path: /api/v1/reports
+            Method: GET
+
+  DetectIncidentsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub nadhinazar-detect-incidents-${EnvironmentName}
+      Handler: nadhinazar.handlers.aws_entrypoints.detect_incidents
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref LocalitiesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ReportsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref IncidentsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref IncidentHistoryTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertsTopic.TopicName
+      Events:
+        PostDetect:
+          Type: Api
+          Properties:
+            RestApiId: !Ref NadhiNazarApi
+            Path: /api/v1/incidents/detect
+            Method: POST
+
+  ListIncidentsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub nadhinazar-list-incidents-${EnvironmentName}
+      Handler: nadhinazar.handlers.aws_entrypoints.list_incidents
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref IncidentsTable
+      Events:
+        GetIncidents:
+          Type: Api
+          Properties:
+            RestApiId: !Ref NadhiNazarApi
+            Path: /api/v1/incidents
+            Method: GET
+
+  GetIncidentDetailFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub nadhinazar-get-incident-${EnvironmentName}
+      Handler: nadhinazar.handlers.aws_entrypoints.get_incident_detail
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref IncidentsTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref IncidentHistoryTable
+      Events:
+        GetIncidentDetail:
+          Type: Api
+          Properties:
+            RestApiId: !Ref NadhiNazarApi
+            Path: /api/v1/incidents/{incident_id}
+            Method: GET
+
+  UpdateIncidentStatusFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub nadhinazar-update-incident-status-${EnvironmentName}
+      Handler: nadhinazar.handlers.aws_entrypoints.update_incident_status
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref IncidentsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref IncidentHistoryTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertsTopic.TopicName
+      Events:
+        PatchIncidentStatus:
+          Type: Api
+          Properties:
+            RestApiId: !Ref NadhiNazarApi
+            Path: /api/v1/incidents/{incident_id}/status
+            Method: PATCH
+            Auth:
+              Authorizer: CognitoStaffAuthorizer
+
+  PresignEvidenceFunction:
+    Type: AWS::Serverless::Function
+    Condition: EnableEvidenceStorage
+    Properties:
+      FunctionName: !Sub nadhinazar-presign-evidence-${EnvironmentName}
+      Handler: nadhinazar.handlers.aws_entrypoints.presign_evidence
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref LocalitiesTable
+        - S3WritePolicy:
+            BucketName: !Ref EvidenceBucket
+      Events:
+        PostPresign:
+          Type: Api
+          Properties:
+            RestApiId: !Ref NadhiNazarApi
+            Path: /api/v1/evidence/presign
+            Method: POST
+
+  # ---------------------------------------------------------------------------
+  # Amazon CloudWatch Log Groups & Error Alarm
+  # ---------------------------------------------------------------------------
+  CreateReportLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/nadhinazar-create-report-${EnvironmentName}
+      RetentionInDays: !Ref LogRetentionDays
+
+  DetectIncidentsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/nadhinazar-detect-incidents-${EnvironmentName}
+      RetentionInDays: !Ref LogRetentionDays
+
+  CreateReportErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub nadhinazar-create-report-errors-${EnvironmentName}
+      AlarmDescription: Alerts when CreateReportFunction emits Lambda errors.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref CreateReportFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  ApiBaseUrl:
+    Description: API Gateway base URL for NadhiNazar REST endpoints.
+    Value: !Sub https://${NadhiNazarApi}.execute-api.${AWS::Region}.amazonaws.com/v1
+  EvidenceBucketName:
+    Description: S3 bucket for optional resident photo evidence.
+    Value: !If [EnableEvidenceStorage, !Ref EvidenceBucket, "disabled"]
+  AlertsTopicArn:
+    Description: SNS Topic ARN for neighbourhood alert subscriptions.
+    Value: !Ref AlertsTopic
+  StaffUserPoolId:
+    Description: Cognito user pool for steward and authority accounts.
+    Value: !Ref StaffUserPool
+  StaffUserPoolClientId:
+    Description: Cognito public client id for staff sign-in.
+    Value: !Ref StaffUserPoolClient

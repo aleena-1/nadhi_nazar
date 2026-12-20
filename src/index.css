@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-serif: "Source Serif 4", ui-serif, Georgia, serif;
+
+  --color-river-950: #062129;
+  --color-river-900: #0b3b49;
+  --color-river-800: #0e4f61;
+  --color-river-700: #0e7490;
+  --color-river-600: #0891b2;
+  --color-river-500: #14b8a6;
+  --color-river-200: #bae6fd;
+  --color-river-100: #e6f4f7;
+  --color-river-50: #f6fafb;
+
+  --color-civic-ink: #0c2229;
+  --color-civic-muted: #46636d;
+  --color-civic-border: #d4e6eb;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+  }
+}
+
+/* Subtle hydrological contour background pattern */
+.bg-hydro-grid {
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(14, 116, 144, 0.1) 1px, transparent 0);
+  background-size: 28px 28px;
+}
+
+@keyframes ripple-ping {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.75;
+  }
+  75%,
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+.animate-ripple {
+  animation: ripple-ping 2.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
