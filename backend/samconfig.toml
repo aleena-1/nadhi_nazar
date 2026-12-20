@@ -7,4 +7,4 @@ s3_prefix = "nadhinazar-hackathon"
 region = "ap-south-1"
 confirm_changeset = true
 capabilities = "CAPABILITY_IAM"
-parameter_overrides = "EnvironmentName=hackathon CorsAllowedOrigin=http://localhost:5173 DetectionWindowMinutes=60 AdvisoryMinCorroborations=3 AlertMinCorroborations=5 LogRetentionDays=7 EnableEvidenceStorage=false"
+parameter_overrides = "EnvironmentName=hackathon CorsAllowedOrigin=http://localhost:5173 DetectionWindowMinutes=60 AdvisoryMinCorroborations=3 AlertMinCorroborations=5 LogRetentionDays=7 EnableEvidenceStorage=true"
