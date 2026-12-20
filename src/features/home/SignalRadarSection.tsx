@@ -25,6 +25,7 @@ interface SignalRadarSectionProps {
   onFilterChange: (filter: SignalFilterValue) => void;
   onSelectId: (id: string) => void;
   onOpenTestSignal: () => void;
+  onSeedDemo?: () => void;
   liveMode: boolean;
   isLoading: boolean;
   loadError: string;
@@ -64,6 +65,7 @@ export const SignalRadarSection: React.FC<SignalRadarSectionProps> = ({
   onFilterChange,
   onSelectId,
   onOpenTestSignal,
+  onSeedDemo,
   liveMode,
   isLoading,
   loadError,
@@ -157,14 +159,25 @@ export const SignalRadarSection: React.FC<SignalRadarSectionProps> = ({
             description={liveMode ? 'Incidents returned by the configured NadhiNazar backend, grouped by neighbourhood and severity.' : 'Select a sample ward cluster or simulate a resident report to preview how NadhiNazar groups local observations.'}
           />
 
-          <button
-            type="button"
-            onClick={onOpenTestSignal}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-2 self-start rounded-xl border border-river-700/25 bg-river-100/70 px-4 py-2.5 text-sm font-semibold text-river-900 transition hover:bg-river-100 lg:self-auto"
-          >
-            <PlusCircle className="h-4 w-4 text-river-700" />
-            {liveMode ? 'Submit Household Report' : 'Add Sample Signal'}
-          </button>
+          <div className="flex shrink-0 flex-wrap gap-2 self-start lg:self-auto">
+            {liveMode && onSeedDemo && (
+              <button
+                type="button"
+                onClick={onSeedDemo}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-950 transition hover:bg-amber-100"
+              >
+                Load 3-report demo
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenTestSignal}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-river-700/25 bg-river-100/70 px-4 py-2.5 text-sm font-semibold text-river-900 transition hover:bg-river-100"
+            >
+              <PlusCircle className="h-4 w-4 text-river-700" />
+              {liveMode ? 'Submit Household Report' : 'Add Sample Signal'}
+            </button>
+          </div>
         </div>
 
         {!liveMode && <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-river-700/20 bg-river-50 px-4 py-2.5 text-xs text-river-900">

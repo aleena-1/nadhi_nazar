@@ -219,6 +219,7 @@ class InMemoryEvidenceStorage:
     def __init__(self, bucket_name: str = "nadhinazar-demo-evidence", ttl_seconds: int = 300) -> None:
         self.bucket_name = bucket_name
         self.ttl_seconds = ttl_seconds
+        self.uploads: dict[str, bytes] = {}
 
     def create_presigned_upload(
         self,
@@ -229,8 +230,11 @@ class InMemoryEvidenceStorage:
         ext = content_type.split("/")[-1].replace("jpeg", "jpg")
         s3_key = f"evidence/{locality_id}/{uuid4().hex}.{ext}"
         return {
-            "upload_url": f"https://{self.bucket_name}.s3.local.example/{s3_key}?mockPresigned=1",
+            "upload_url": f"http://127.0.0.1:8000/api/v1/evidence/upload?key={s3_key}",
             "s3_key": s3_key,
             "expires_in_seconds": self.ttl_seconds,
             "max_bytes": size_bytes,
         }
+
+    def save_upload(self, s3_key: str, content: bytes) -> None:
+        self.uploads[s3_key] = content

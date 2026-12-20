@@ -115,4 +115,63 @@ describe('apiClient', () => {
       new ApiClientError('Backend unavailable.', 503)
     );
   });
+
+  it('uploads optional evidence before submitting its S3 key with the report', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        upload_url: 'http://api.test/api/v1/evidence/upload?key=evidence%2Ftest.jpg',
+        s3_key: 'evidence/test.jpg',
+        expires_in_seconds: 300,
+        max_bytes: 5_242_880,
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'uploaded' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        report: { report_id: 'REP-PHOTO' },
+        duplicate_suppressed: false,
+        incident: incidentDto,
+        notification_dispatched: false,
+      }), { status: 201 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { submitReport } = await import('./apiClient');
+    const file = new File(['photo-bytes'], 'sample.jpg', { type: 'image/jpeg' });
+    const result = await submitReport({
+      localityId: localityDto.locality_id,
+      category: 'turbidity',
+      summary: 'Cloudy sediment observed.',
+      residentToken: 'resident-token-123',
+      photoFile: file,
+    });
+
+    expect(result.reportId).toBe('REP-PHOTO');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: 'PUT', body: file });
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body as string)).toMatchObject({
+      photo_s3_key: 'evidence/test.jpg',
+    });
+  });
+
+  it('rejects unsupported evidence before calling the API', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { presignEvidence, ApiClientError } = await import('./apiClient');
+
+    await expect(presignEvidence(
+      localityDto.locality_id,
+      new File(['not an image'], 'note.txt', { type: 'text/plain' })
+    )).rejects.toEqual(new ApiClientError('Choose a JPEG, PNG, or WebP image.', 400));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects evidence larger than the backend limit before upload', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { presignEvidence, ApiClientError } = await import('./apiClient');
+
+    await expect(presignEvidence(
+      localityDto.locality_id,
+      new File([new Uint8Array(5_242_881)], 'large.png', { type: 'image/png' })
+    )).rejects.toEqual(new ApiClientError('Photo evidence must be no larger than 5 MB.', 400));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

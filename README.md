@@ -37,6 +37,14 @@ Production build:
 npm run build
 ```
 
+When running Vite in development with the local API, the radar includes a
+**Load 3-report demo** action. It creates three distinct demo residents in the
+seeded Gandhi Nagar locality and demonstrates the deterministic Watch →
+Advisory transition. The local fake-seed endpoint is not part of the deployed
+Lambda routes. The report form supports optional JPEG, PNG, or WebP evidence
+uploads through the presigned-upload contract; local uploads are held in API
+process memory, while deployed uploads require explicitly enabled private S3.
+
 ### Backend
 
 ```bash
@@ -120,6 +128,10 @@ Before deployment:
 7. Obtain explicit operator approval immediately before creating resources.
 
 No deployment command is run by the application or test suite.
+
+See [docs/production-checklist.md](./docs/production-checklist.md) for the
+operator-approved deployment, identity, civic-data, authority-integration, and
+release checklist.
 
 ## Cost considerations
 

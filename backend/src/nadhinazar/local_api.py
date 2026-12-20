@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -72,6 +74,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         locality_repo=localities,
         evidence_storage=evidence_storage,
     )
+    demo_seed_response: dict[str, object] | None = None
 
     app = FastAPI(
         title="NadhiNazar Local API",
@@ -90,7 +93,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=sorted(allowed_origins),
         allow_credentials=False,
-        allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "OPTIONS"],
         allow_headers=["Content-Type", "Authorization", "X-Api-Key"],
     )
 
@@ -129,8 +132,36 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         return {"items": items, "count": len(items)}
 
     @app.post("/api/v1/evidence/presign", response_model=PresignEvidenceResponse)
-    def presign_evidence(payload: PresignEvidenceRequest) -> PresignEvidenceResponse:
-        return evidence_service.create_presigned_upload(payload)
+    def presign_evidence(
+        payload: PresignEvidenceRequest, request: Request
+    ) -> PresignEvidenceResponse:
+        response = evidence_service.create_presigned_upload(payload)
+        if isinstance(evidence_storage, InMemoryEvidenceStorage):
+            response = response.model_copy(
+                update={
+                    "upload_url": (
+                        f"{str(request.base_url).rstrip('/')}/api/v1/evidence/upload"
+                        f"?key={quote(response.s3_key, safe='')}"
+                    )
+                }
+            )
+        return response
+
+    @app.put("/api/v1/evidence/upload")
+    async def upload_local_evidence(
+        request: Request, key: str = Query(..., min_length=10, max_length=256)
+    ) -> dict[str, str]:
+        if not isinstance(evidence_storage, InMemoryEvidenceStorage):
+            raise InvalidInputError("Local evidence upload is not enabled.")
+        if not key.startswith("evidence/") or ".." in key:
+            raise InvalidInputError("Invalid evidence key.")
+        content = await request.body()
+        if len(content) > cfg.max_evidence_bytes:
+            raise InvalidInputError(
+                f"Evidence file exceeds max allowed size ({cfg.max_evidence_bytes} bytes)."
+            )
+        evidence_storage.save_upload(key, content)
+        return {"s3_key": key, "status": "uploaded"}
 
     @app.post("/api/v1/reports")
     def create_report(payload: CreateReportRequest) -> JSONResponse:
@@ -147,6 +178,36 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             "notification_dispatched": result.notification_dispatched,
         }
         return JSONResponse(status_code=status_code, content=body)
+
+    @app.post("/api/v1/demo/seed")
+    def seed_demo_scenario() -> dict[str, object]:
+        """Seed one clearly labelled three-resident demo cluster in local/dev mode."""
+        nonlocal demo_seed_response
+        if cfg.environment not in {"dev", "demo", "hackathon"}:
+            raise InvalidInputError("Demo seeding is disabled outside local/dev environments.")
+        if demo_seed_response is not None:
+            return demo_seed_response
+        responses = []
+        for index in range(1, 4):
+            result = report_service.submit_report(
+                CreateReportRequest(
+                    locality_id="WARD-172#GANDHI-NAGAR-3M",
+                    category=IncidentCategory.TURBIDITY,
+                    summary=f"Demo report {index}: cloudy sediment noticed during morning supply.",
+                    resident_token=f"demo-gandhi-nagar-resident-{index}",
+                )
+            )
+            responses.append(
+                {
+                    "report_id": result.report.report_id,
+                    "incident_id": result.incident.incident_id if result.incident else None,
+                }
+            )
+        demo_seed_response = {
+            "reports": responses,
+            "message": "Seeded three distinct demo residents.",
+        }
+        return demo_seed_response
 
     @app.get("/api/v1/reports")
     def list_reports(

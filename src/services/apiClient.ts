@@ -238,6 +238,12 @@ export async function fetchIncidentDetail(
 export async function submitReport(
   payload: CreateReportPayload
 ): Promise<CreateReportResult> {
+  let photoS3Key: string | undefined;
+  if (payload.photoFile) {
+    const presigned = await presignEvidence(payload.localityId, payload.photoFile);
+    await uploadEvidence(presigned.uploadUrl, payload.photoFile);
+    photoS3Key = presigned.s3Key;
+  }
   const data = await requestJson<{
     report: { report_id: string };
     duplicate_suppressed: boolean;
@@ -250,6 +256,7 @@ export async function submitReport(
       category: payload.category,
       summary: payload.summary,
       resident_token: payload.residentToken,
+      photo_s3_key: photoS3Key,
     }),
   });
 
@@ -259,4 +266,44 @@ export async function submitReport(
     incident: data.incident ? mapIncidentDto(data.incident) : null,
     notificationDispatched: Boolean(data.notification_dispatched),
   };
+}
+
+export async function presignEvidence(
+  localityId: string,
+  file: File
+): Promise<{ uploadUrl: string; s3Key: string }> {
+  const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+  if (!allowedTypes.has(file.type)) {
+    throw new ApiClientError('Choose a JPEG, PNG, or WebP image.', 400);
+  }
+  if (file.size < 1 || file.size > 5_242_880) {
+    throw new ApiClientError('Photo evidence must be no larger than 5 MB.', 400);
+  }
+  const data = await requestJson<{
+    upload_url: string;
+    s3_key: string;
+  }>('/api/v1/evidence/presign', {
+    method: 'POST',
+    body: JSON.stringify({
+      locality_id: localityId,
+      content_type: file.type,
+      size_bytes: file.size,
+    }),
+  });
+  return { uploadUrl: data.upload_url, s3Key: data.s3_key };
+}
+
+export async function uploadEvidence(uploadUrl: string, file: File): Promise<void> {
+  const response = await fetch(uploadUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': file.type },
+    body: file,
+  });
+  if (!response.ok) {
+    throw new ApiClientError('Photo evidence could not be uploaded.', response.status);
+  }
+}
+
+export async function seedDemoScenario(): Promise<void> {
+  await requestJson('/api/v1/demo/seed', { method: 'POST', body: '{}' });
 }

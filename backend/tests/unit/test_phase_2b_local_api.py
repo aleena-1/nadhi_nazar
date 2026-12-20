@@ -21,6 +21,17 @@ def test_local_fastapi_end_to_end_workflow_and_cors() -> None:
     assert loc_res.headers.get("access-control-allow-origin") == "http://localhost:5173"
     assert loc_res.json()["count"] >= 4
 
+    upload_preflight = client.options(
+        "/api/v1/evidence/upload",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "PUT",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    assert upload_preflight.status_code == 200
+    assert "PUT" in upload_preflight.headers.get("access-control-allow-methods", "")
+
     # 3 distinct residents submit reports in the same locality -> suspected Advisory
     incident_id = ""
     for idx in range(1, 4):
@@ -111,3 +122,34 @@ def test_local_fastapi_error_contract_for_report_and_incident_requests() -> None
     missing_incident = client.get("/api/v1/incidents/NN-DOES-NOT-EXIST")
     assert missing_incident.status_code == 404
     assert missing_incident.json()["error"] == "not_found"
+
+
+def test_local_demo_seed_and_evidence_upload() -> None:
+    client = TestClient(create_app())
+
+    seeded = client.post("/api/v1/demo/seed")
+    assert seeded.status_code == 200
+    assert len(seeded.json()["reports"]) == 3
+    seeded_again = client.post("/api/v1/demo/seed")
+    assert seeded_again.status_code == 200
+    assert seeded_again.json()["reports"] == seeded.json()["reports"]
+    reports = client.get(
+        "/api/v1/reports",
+        params={"locality_id": "WARD-172#GANDHI-NAGAR-3M", "category": "turbidity"},
+    )
+    assert reports.status_code == 200
+    assert reports.json()["count"] == 3
+
+    presign = client.post(
+        "/api/v1/evidence/presign",
+        json={
+            "locality_id": "WARD-172#GANDHI-NAGAR-3M",
+            "content_type": "image/jpeg",
+            "size_bytes": 4,
+        },
+    )
+    assert presign.status_code == 200
+    upload_url = presign.json()["upload_url"]
+    upload = client.put(upload_url, content=b"demo")
+    assert upload.status_code == 200
+    assert upload.json()["status"] == "uploaded"

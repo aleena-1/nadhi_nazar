@@ -42,6 +42,7 @@ export const TestSignalModal: React.FC<TestSignalModalProps> = ({
   const [errorMessage, setErrorMessage] = useState('');
   const [localityId, setLocalityId] = useState('');
   const [localityQuery, setLocalityQuery] = useState('');
+  const [photoFile, setPhotoFile] = useState<File | undefined>();
   const wardInputRef = useRef<HTMLInputElement>(null);
 
   const visibleLocalities = useMemo(() => {
@@ -99,7 +100,7 @@ export const TestSignalModal: React.FC<TestSignalModalProps> = ({
         localStorage.setItem('nadhinazar-resident-token', residentToken);
       }
       try {
-        await onSubmitReport({ localityId, category, summary: trimmedSummary, residentToken });
+        await onSubmitReport({ localityId, category, summary: trimmedSummary, residentToken, photoFile });
         return;
       } catch {
         return;
@@ -165,6 +166,7 @@ export const TestSignalModal: React.FC<TestSignalModalProps> = ({
               {liveMode ? 'Report a Water Signal' : 'Simulate a Neighbourhood Signal'}
             </h2>
           </div>
+
           <button
             type="button"
             onClick={onClose}
@@ -276,6 +278,23 @@ export const TestSignalModal: React.FC<TestSignalModalProps> = ({
               <span>{summary.length}/500</span>
             </div>
           </div>
+
+          {liveMode && (
+            <div>
+              <label htmlFor="evidence-input" className="block text-xs font-semibold uppercase tracking-wide text-river-900">
+                Optional Photo Evidence
+              </label>
+              <input
+                id="evidence-input"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                disabled={isSubmitting}
+                onChange={(event) => setPhotoFile(event.target.files?.[0])}
+                className="mt-1.5 block w-full rounded-xl border border-civic-border bg-river-50 px-3.5 py-2.5 text-sm text-civic-ink file:mr-3 file:rounded-lg file:border-0 file:bg-river-900 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+              />
+              <p className="mt-1.5 text-xs text-civic-muted">JPEG, PNG or WebP · maximum 5 MB · storage follows the configured API.</p>
+            </div>
+          )}
 
           {(errorMessage || submitError) && (
             <p className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-800">

@@ -1,0 +1,33 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Start NadhiNazar frontend",
+			"type": "shell",
+			"command": "npm run dev",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Start NadhiNazar API",
+			"type": "shell",
+			"command": "PYTHONPATH=backend/src backend/.venv/bin/uvicorn nadhinazar.local_api:app --reload --port 8000",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Validate NadhiNazar frontend",
+			"type": "shell",
+			"command": "npm run build",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Validate NadhiNazar backend",
+			"type": "shell",
+			"command": "backend/.venv/bin/python -m pytest -c backend/pyproject.toml -v",
+			"isBackground": false,
+			"problemMatcher": []
+		}
+	]
+}

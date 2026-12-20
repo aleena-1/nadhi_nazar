@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { MOCK_SIGNALS } from './data/mockSignals';
-import { ApiClientError, fetchIncidents, fetchLocalities, isLiveApiConfigured, submitReport } from './services/apiClient';
+import { API_BASE_URL, ApiClientError, fetchIncidents, fetchLocalities, isLiveApiConfigured, seedDemoScenario, submitReport } from './services/apiClient';
 import { CivicPrinciplesSection } from './features/home/CivicPrinciplesSection';
 import { AuthorityConnectSection } from './features/home/AuthorityConnectSection';
 import { Footer } from './features/home/Footer';
@@ -18,6 +18,15 @@ import type { CreateReportPayload, LocalityOption, ResidentReportRecord, WaterSi
 
 export const App: React.FC = () => {
   const liveMode = isLiveApiConfigured();
+  const canSeedDemo = (() => {
+    if (!liveMode || !import.meta.env.DEV) return false;
+    try {
+      const host = new URL(API_BASE_URL).hostname;
+      return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+    } catch {
+      return false;
+    }
+  })();
   const [signals, setSignals] = useState<WaterSignal[]>(liveMode ? [] : MOCK_SIGNALS);
   const [localities, setLocalities] = useState<LocalityOption[]>([]);
   const [isLoading, setIsLoading] = useState(liveMode);
@@ -99,7 +108,6 @@ export const App: React.FC = () => {
     setSubmitError('');
     try {
       const result = await submitReport(payload);
-      const refreshed = await fetchIncidents();
       const submittedLocality = localities.find((locality) => locality.localityId === payload.localityId);
       setMyReports((prev) => [{
         reportId: result.reportId,
@@ -112,17 +120,32 @@ export const App: React.FC = () => {
         verificationStatus: result.incident?.verificationStatus ?? null,
         duplicateSuppressed: result.duplicateSuppressed,
       }, ...prev].slice(0, 25));
-      setSignals(refreshed);
       setFilter('all');
-      const selected = result.incident?.id ?? refreshed[0]?.id ?? '';
-      setSelectedSignalId(selected);
+      setSelectedSignalId(result.incident?.id ?? '');
       setIsModalOpen(false);
       document.getElementById('radar')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      try {
+        const refreshed = await fetchIncidents();
+        setSignals(refreshed);
+        setSelectedSignalId(result.incident?.id ?? refreshed[0]?.id ?? '');
+      } catch (error) {
+        setLoadError(error instanceof ApiClientError ? error.message : 'Report submitted, but incidents could not refresh.');
+      }
     } catch (error) {
       setSubmitError(error instanceof ApiClientError ? error.message : 'Could not submit this report.');
       throw error;
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleSeedDemo = async () => {
+    setLoadError('');
+    try {
+      await seedDemoScenario();
+      await loadLiveData();
+    } catch (error) {
+      setLoadError(error instanceof ApiClientError ? error.message : 'Could not seed the demo scenario.');
     }
   };
 
@@ -145,6 +168,7 @@ export const App: React.FC = () => {
           onFilterChange={setFilter}
           onSelectId={setSelectedSignalId}
           onOpenTestSignal={() => setIsModalOpen(true)}
+          onSeedDemo={canSeedDemo ? () => void handleSeedDemo() : undefined}
           liveMode={liveMode}
           isLoading={isLoading}
           loadError={loadError}

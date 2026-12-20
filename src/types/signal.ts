@@ -71,6 +71,7 @@ export interface CreateReportPayload {
   category: IncidentCategory;
   summary: string;
   residentToken: string;
+  photoFile?: File;
 }
 
 export interface CreateReportResult {

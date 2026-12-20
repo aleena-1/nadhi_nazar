@@ -21,14 +21,14 @@ export const MyReportsSection: React.FC<MyReportsSectionProps> = ({ reports, liv
       <SectionHeader
         eyebrow="Resident report centre"
         title="Keep track of what you reported"
-        description={liveMode ? 'This browser keeps a private local record of the reports submitted from this session. The backend incident status is shown when available.' : 'Demo reports stay in this browser session and are clearly labelled as simulated.'}
+        description={liveMode ? 'Reports are saved in this browser only and are not synced as resident history by the backend. Anyone using this browser profile may be able to view them.' : 'Demo reports are saved in this browser only and are clearly labelled as simulated.'}
       />
 
       <div className="mt-8 rounded-2xl border border-civic-border bg-white p-4 shadow-sm sm:p-6">
         {reports.length === 0 ? (
           <div className="flex min-h-32 flex-col items-center justify-center rounded-xl border border-dashed border-civic-border bg-river-50 p-6 text-center">
             <ClipboardList className="h-6 w-6 text-river-700" aria-hidden="true" />
-            <p className="mt-2 text-sm font-semibold text-river-900">No reports in this browser session</p>
+            <p className="mt-2 text-sm font-semibold text-river-900">No reports saved in this browser</p>
             <p className="mt-1 text-xs text-civic-muted">Submit a household observation to see its report and incident ID here.</p>
           </div>
         ) : (
